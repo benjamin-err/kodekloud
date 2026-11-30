@@ -123,6 +123,49 @@ Open `http://localhost:8080`, paste the password, install the suggested plugins,
 
 > **WSL note:** `systemctl` only works when systemd is enabled in WSL. It is on by default in recent Ubuntu WSL installs.
 
+### Manage the Jenkins service
+
+The package installs Jenkins as a **systemd service** called `jenkins`, so it's controlled with `systemctl` like any other Linux service ([Jenkins docs](https://www.jenkins.io/doc/book/system-administration/systemd-services/)).
+
+| Command | What it does |
+|---|---|
+| `sudo systemctl start jenkins` | Start Jenkins now |
+| `sudo systemctl stop jenkins` | Stop Jenkins now |
+| `sudo systemctl restart jenkins` | Stop and start again, e.g. after a config or group change |
+| `sudo systemctl enable jenkins` | Start automatically on every boot (doesn't start it now) |
+| `sudo systemctl disable jenkins` | Don't start on boot anymore (doesn't stop it now) |
+| `sudo systemctl enable --now jenkins` | Both: start on boot **and** start now |
+| `systemctl status jenkins` | Is it running? Shows state, PID and the last log lines |
+| `journalctl -u jenkins` | Full Jenkins service log (`-f` to follow live, `-e` to jump to the end) |
+
+**start/stop vs enable/disable:** `start`/`stop` change what's running *right now*. `enable`/`disable` only change what happens *at the next boot*. A Jenkins that's `disabled` but `started` runs until the next reboot; one that's `enabled` but `stopped` comes back after the next reboot.
+
+The `Active:` line of `systemctl status` shows the state:
+
+| `Active:` | Meaning |
+|---|---|
+| `activating (start)` | Starting: loading plugins and jobs. The UI isn't ready yet. |
+| `active (running)` | Up and ready |
+| `deactivating (stop-sigterm)` | Shutting down |
+| `inactive (dead)` | Stopped |
+| `failed` | Crashed or didn't finish starting in time; check `journalctl -u jenkins` |
+
+**Changing service settings.** Don't edit `/lib/systemd/system/jenkins.service`: package upgrades overwrite it. Put changes in an override file instead:
+
+```bash
+sudo systemctl edit jenkins      # opens /etc/systemd/system/jenkins.service.d/override.conf
+```
+
+```ini
+[Service]
+Environment="JENKINS_PORT=8085"
+Environment="JAVA_OPTS=-Djava.awt.headless=true"
+```
+
+`systemctl edit` reloads systemd for you; the change applies at the next `sudo systemctl restart jenkins`. If you edit the override file some other way, run `sudo systemctl daemon-reload` first. `systemctl cat jenkins` shows the service file plus your overrides.
+
+> **`systemctl restart` vs `/safeRestart`:** `systemctl restart` stops Jenkins immediately, interrupting running builds. `http://<jenkins>/safeRestart` waits for running builds to finish first.
+
 ---
 
 ## 4. Create an SSH key pair
@@ -953,8 +996,11 @@ That's the main difference to step 13, where the script was pasted into the job:
 
 ```bash
 # Service
-sudo systemctl status jenkins
-sudo systemctl restart jenkins
+systemctl status jenkins
+sudo systemctl start|stop|restart jenkins
+sudo systemctl enable|disable jenkins     # on boot or not
+journalctl -u jenkins -e                  # service log
+sudo systemctl edit jenkins               # override settings (e.g. port)
 
 # Initial admin password
 sudo cat /var/lib/jenkins/secrets/initialAdminPassword
